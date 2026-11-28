@@ -1,0 +1,9 @@
+Origin: IOS27 StatusBar Repo
+Label: IOS27 StatusBar Repo
+Suite: stable
+Version: 1.0
+Codename: ios
+Architectures: iphoneos-arm64 iphoneos-arm
+Components: main
+Description: 自建 Sileo 源（rootless / Dopamine）
+Date: Sat, 28 Nov 2026 05:40:49 UTC
