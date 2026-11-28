@@ -1,6 +1,6 @@
 Package: com.yourname.ios27statusbar
 Name: IOS27 StatusBar
-Version: 3.0.0
+Version: 3.1.0
 Architecture: iphoneos-arm64
 Description: 仿 iOS 27 扁平线性状态栏：左侧时间加粗放大、右侧信号/WiFi/电池统一线性图标、隐藏运营商名、跟随深浅色、带设置页开关。
 Depends: firmware (>= 15.0), com.ellekit.ellekit | ellekit
