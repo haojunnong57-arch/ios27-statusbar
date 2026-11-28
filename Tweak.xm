@@ -398,7 +398,7 @@ static void IOS27DebugDump(void)
     if (app.windows) [wins addObjectsFromArray:app.windows];
 #pragma clang diagnostic pop
 
-    [out appendFormat:@"IOS27 v1.0.9 DEBUG  windows=%lu\n", (unsigned long)wins.count];
+    [out appendFormat:@"IOS27 v2.0.0 DEBUG  windows=%lu\n", (unsigned long)wins.count];
 
     UIView *barRoot = nil;
     UIWindow *barWin = nil;
@@ -475,7 +475,7 @@ static void IOS27DebugDump(void)
 {
     @autoreleasepool {
         IOS27Config cfg = IOS27ReadConfig();
-        NSLog(@"[IOS27StatusBar] v1.0.9-debug loaded enabled=%d hideCarrier=%d scale=%.2f",
+        NSLog(@"[IOS27StatusBar] v2.0.0 loaded enabled=%d hideCarrier=%d scale=%.2f",
               cfg.enabled, cfg.hideCarrier, cfg.timeScale);
 
         // Logos 要求先初始化未分组 hook 组，再初始化自定义组
