@@ -1,14 +1,17 @@
 //
 //  Tweak.xm
-//  IOS27StatusBar — 仿 iOS 27 扁平线性状态栏
+//  IOS27StatusBar — 仿 iOS 27 状态栏：时间居左、信号/WiFi/电池居右、隐藏运营商
 //
-//  iPhone SE2 (arm64e) · iOS 16.x · Dopamine rootless · ElleKit
+//  iPhone SE2 (arm64e) · iOS 16.1.1 · Dopamine rootless · ElleKit
 //
-//  设计原则：
-//  1. 只 hook SpringBoard 里 UIStatusBar_Modern / STUIStatusBar 的布局回调，
-//     不碰任何跨进程、不写私有结构体，避免安全模式。
-//  2. 不加载任何第三方库，图标用系统 SF Symbols 渲染，零资源文件。
-//  3. 所有改动都是幂等的（每次布局重算），设置项变更后注销即生效。
+//  v1.0.2 设计（回应「装上了但没效果」）：
+//   1. 不再只靠类名猜测。时间/电量/运营商这些「文字」直接按 UILabel 的文本识别，
+//      类名只用来区分 信号 / WiFi / 电池 这些图标项。
+//   2. 只要拿到状态栏容器，就把各项的 frame 重新摆一遍（时间贴左、电池贴右、
+//      WiFi 和信号在电池左边依次排），不依赖任何私有布局管理器。
+//   3. 0.5 秒兜底扫描所有窗口，hook 没被调用也一定会刷到。
+//   4. 线性图标默认开启 —— 装完注销后信号/WiFi 会立刻变成 SF Symbols 线性图标，
+//      一眼就能确认插件是否真的加载了。
 //
 
 #import <UIKit/UIKit.h>
@@ -16,20 +19,12 @@
 #import <objc/runtime.h>
 #import <unistd.h>
 
+#pragma mark - 私有类声明（ObjC++ 下 %hook 里的 self 需要具体类型）
 
-#pragma mark - 私有类声明（只声明要用到的，避免引入私有头）
-
-// ObjC++ 下 %hook 里的 self 需要确定类型，否则 id → UIView* 无法隐式转换
 @interface UIStatusBar_Modern : UIView
 @end
 
-@interface STUIStatusBar : UIView
-@end
-
-@interface UIStatusBar : UIView
-@end
-
-#pragma mark - 偏好读取
+#pragma mark - 偏好
 
 static NSString *const kPrefsDomain = @"com.yourname.ios27statusbar";
 
@@ -45,13 +40,13 @@ static NSUserDefaults *IOS27Defaults(void)
 
 static BOOL IOS27Bool(NSString *key, BOOL fallback)
 {
-    id v = [IOS27Defaults() objectForKey:key];
+    NSNumber *v = [IOS27Defaults() objectForKey:key];
     return v ? [v boolValue] : fallback;
 }
 
 static double IOS27Double(NSString *key, double fallback)
 {
-    id v = [IOS27Defaults() objectForKey:key];
+    NSNumber *v = [IOS27Defaults() objectForKey:key];
     return v ? [v doubleValue] : fallback;
 }
 
@@ -68,11 +63,10 @@ static IOS27Config IOS27ReadConfig(void)
     IOS27Config c;
     c.enabled     = IOS27Bool(@"enabled", YES);
     c.hideCarrier = IOS27Bool(@"hideCarrier", YES);
-    c.lineIcons   = IOS27Bool(@"lineIcons", NO);
-    c.timeScale   = (CGFloat)IOS27Double(@"timeScale", 1.12);
-    c.timeWeight  = (NSInteger)IOS27Double(@"timeWeight", 6);
+    c.lineIcons   = IOS27Bool(@"lineIcons", YES);   // 默认开：注销后立刻能看见变化
+    c.timeScale   = (CGFloat)IOS27Double(@"timeScale", 1.30);
+    c.timeWeight  = (NSInteger)IOS27Double(@"timeWeight", 7);
 
-    // 夹逼，防止用户把滑块拖到极端值导致字体异常
     if (c.timeScale < 0.90) c.timeScale = 0.90;
     if (c.timeScale > 1.60) c.timeScale = 1.60;
     if (c.timeWeight < 1)   c.timeWeight = 1;
@@ -80,7 +74,6 @@ static IOS27Config IOS27ReadConfig(void)
     return c;
 }
 
-// 1..9 → UIFontWeight（-0.8 UltraLight … 0.56 Heavy）
 static UIFontWeight IOS27Weight(NSInteger level)
 {
     static const UIFontWeight table[9] = {
@@ -96,47 +89,110 @@ static UIImage *IOS27Symbol(NSString *name, CGFloat pointSize)
 {
     UIImageSymbolConfiguration *cfg =
         [UIImageSymbolConfiguration configurationWithPointSize:pointSize
-                                                        weight:UIImageSymbolWeightMedium];
+                                                        weight:UIImageSymbolWeightSemibold];
     UIImage *img = [UIImage systemImageNamed:name withConfiguration:cfg];
-    // AlwaysOriginal + tint：深浅色跟随系统 labelColor，不用自己判断模式
     return [img imageWithTintColor:[UIColor labelColor]
                     renderingMode:UIImageRenderingModeAlwaysOriginal];
 }
 
-#pragma mark - 视图处理
+#pragma mark - 视图收集
 
-static void IOS27StyleLabels(UIView *root, IOS27Config cfg, BOOL isTime)
+static void IOS27Collect(UIView *view, NSMutableArray<UIView *> *out, NSUInteger depth)
+{
+    if (!view || depth > 14) return;
+    [out addObject:view];
+    for (UIView *sub in view.subviews) {
+        IOS27Collect(sub, out, depth + 1);
+    }
+}
+
+static BOOL IOS27ClassContains(UIView *v, NSString *token)
+{
+    NSString *cls = NSStringFromClass(v.class);
+    return (cls && [cls containsString:token]);
+}
+
+static BOOL IOS27ClassContainsAny(UIView *v, NSArray<NSString *> *tokens)
+{
+    NSString *cls = NSStringFromClass(v.class);
+    if (!cls) return NO;
+    for (NSString *t in tokens) {
+        if ([cls containsString:t]) return YES;
+    }
+    return NO;
+}
+
+// 从某个 label 往上找到「状态栏项」视图：即归属状态栏的直接子视图
+static UIView *IOS27ItemViewFor(UIView *leaf, UIView *root)
+{
+    UIView *v = leaf;
+    for (int i = 0; i < 6; i++) {
+        UIView *p = v.superview;
+        if (!p) return v;
+        if (p == root) return v;
+        if (IOS27ClassContains(p, @"StatusBar")) return v;
+        v = p;
+    }
+    return v;
+}
+
+#pragma mark - 文本判定
+
+static BOOL IOS27IsTimeText(NSString *s)
+{
+    if (s.length < 3 || s.length > 8) return NO;
+    if (![s containsString:@":"] && ![s containsString:@"："]) return NO;
+    BOOL hasDigit = NO;
+    for (NSUInteger i = 0; i < s.length; i++) {
+        unichar c = [s characterAtIndex:i];
+        if (c >= '0' && c <= '9') { hasDigit = YES; break; }
+    }
+    return hasDigit;
+}
+
+static BOOL IOS27IsPercentText(NSString *s)
+{
+    if (s.length < 2 || s.length > 6) return NO;
+    return [s containsString:@"%"];
+}
+
+static BOOL IOS27IsCarrierLikeText(NSString *s)
+{
+    if (s.length == 0 || s.length > 24) return NO;
+    if (IOS27IsTimeText(s) || IOS27IsPercentText(s)) return NO;
+    return YES;
+}
+
+#pragma mark - 字体 / 图标
+
+static void IOS27StyleTimeLabels(UIView *root, IOS27Config cfg)
 {
     for (UIView *sub in root.subviews) {
         if ([sub isKindOfClass:[UILabel class]]) {
             UILabel *label = (UILabel *)sub;
             CGFloat base = label.font.pointSize > 0 ? label.font.pointSize : 12.0f;
-            CGFloat size = isTime ? base * cfg.timeScale : base;
-
-            // SF Pro 就是系统字体，systemFontOfSize 直接拿到，无需自绘
-            label.font = [UIFont systemFontOfSize:size
+            label.font = [UIFont systemFontOfSize:base * cfg.timeScale
                                            weight:IOS27Weight(cfg.timeWeight)];
             label.textColor = [UIColor labelColor];
         } else if (sub.subviews.count) {
-            IOS27StyleLabels(sub, cfg, isTime);
+            IOS27StyleTimeLabels(sub, cfg);
         }
     }
 }
 
-static void IOS27SwapIcon(UIView *root, NSString *symbolName)
+static void IOS27SwapIcon(UIView *root, NSString *symbolName, CGFloat size)
 {
     for (UIView *sub in root.subviews) {
         if ([sub isKindOfClass:[UIImageView class]]) {
             UIImageView *iv = (UIImageView *)sub;
-            // 打标记，避免每次 layoutSubviews 反复 setImage 触发重排
             if (iv.tag != 0x2727) {
                 iv.tag = 0x2727;
-                iv.image = IOS27Symbol(symbolName, 13.0f);
+                iv.image = IOS27Symbol(symbolName, size);
                 iv.contentMode = UIViewContentModeScaleAspectFit;
                 iv.tintColor = [UIColor labelColor];
             }
         } else if (sub.subviews.count) {
-            IOS27SwapIcon(sub, symbolName);
+            IOS27SwapIcon(sub, symbolName, size);
         }
     }
 }
@@ -149,37 +205,162 @@ static void IOS27ResetIconTags(UIView *root)
     }
 }
 
-static void IOS27Walk(UIView *view, IOS27Config cfg, NSUInteger depth)
+#pragma mark - 核心：重排状态栏
+
+static void IOS27Relayout(UIView *bar, IOS27Config cfg)
 {
-    if (!view || depth > 10) return;   // 深度保护，状态栏层级很浅，10 层足够
+    if (!bar) return;
 
-    NSString *cls = NSStringFromClass(view.class);
-    if (!cls) cls = @"";
+    CGRect bb = bar.bounds;
+    CGFloat W = bb.size.width, H = bb.size.height;
+    if (W < 200 || H < 8 || H > 80) return;   // 不是状态栏就别乱动
 
-    // 1) 隐藏运营商名（STUIStatusBarOperatorNameView）
-    if (cfg.hideCarrier &&
-        ([cls containsString:@"OperatorName"] || [cls containsString:@"Carrier"])) {
-        view.hidden = YES;
+    NSMutableArray<UIView *> *all = [NSMutableArray array];
+    IOS27Collect(bar, all, 0);
+
+    UILabel *timeLabel = nil;
+    UILabel *pctLabel  = nil;
+    NSMutableArray<UILabel *> *otherLabels = [NSMutableArray array];
+    UIView *sigItem = nil, *wifiItem = nil, *battItem = nil;
+
+    for (UIView *v in all) {
+        if (v == bar) continue;
+        if ([v isKindOfClass:[UILabel class]]) {
+            UILabel *l = (UILabel *)v;
+            NSString *t = l.text;
+            if (t.length) {
+                if (!timeLabel && IOS27IsTimeText(t)) {
+                    timeLabel = l;
+                } else if (!pctLabel && IOS27IsPercentText(t)) {
+                    pctLabel = l;
+                } else if (IOS27IsCarrierLikeText(t)) {
+                    [otherLabels addObject:l];
+                }
+            }
+        }
+        if (!sigItem && IOS27ClassContainsAny(v, @[ @"SignalStrength", @"CellularSignal" ])) sigItem = v;
+        if (!wifiItem && IOS27ClassContainsAny(v, @[ @"DataNetwork", @"WiFi", @"Wifi" ])) wifiItem = v;
+        if (!battItem && IOS27ClassContainsAny(v, @[ @"Battery" ])) battItem = v;
     }
 
-    // 2) 时间 / 电量百分号：加粗放大
-    BOOL isTime    = [cls containsString:@"Time"];
-    BOOL isBattery = [cls containsString:@"Battery"];
-    if ((isTime || isBattery) && view.subviews.count) {
-        IOS27StyleLabels(view, cfg, isTime);
+    UIWindow *win = bar.window;
+    BOOL isLandscape = (win && (win.bounds.size.width > win.bounds.size.height));
+
+    CGFloat midY = H / 2.0;
+    CGFloat pad  = 6.0;
+    CGFloat gap  = 3.0;
+
+    // ---------- 时间：贴左 + 加粗放大 ----------
+    UIView *timeItem = timeLabel ? IOS27ItemViewFor(timeLabel, bar) : nil;
+    if (timeItem && timeItem != bar) {
+        IOS27StyleTimeLabels(timeItem, cfg);
+        CGRect f = timeItem.frame;
+        if (f.origin.x > pad + 0.5 || f.size.width <= 0) {
+            f.origin.x = pad;
+        }
+        f.origin.y = midY - f.size.height / 2.0;
+        timeItem.frame = f;
+    } else if (timeLabel) {
+        IOS27StyleTimeLabels(bar, cfg);
     }
 
-    // 3) 信号 / WiFi 换线性 SF Symbol
-    if (cfg.lineIcons) {
-        if ([cls containsString:@"Cellular"]) {
-            IOS27SwapIcon(view, @"cellularbars");
-        } else if ([cls containsString:@"WiFi"] || [cls containsString:@"Wifi"]) {
-            IOS27SwapIcon(view, @"wifi");
+    // ---------- 运营商：整项隐藏 ----------
+    if (cfg.hideCarrier) {
+        for (UILabel *l in otherLabels) {
+            UIView *item = IOS27ItemViewFor(l, bar);
+            if (item && item != bar && item != timeItem) {
+                item.hidden = YES;
+            } else {
+                l.hidden = YES;
+            }
         }
     }
 
-    for (UIView *sub in view.subviews) {
-        IOS27Walk(sub, cfg, depth + 1);
+    // ---------- 右侧：电池 → WiFi → 信号 ----------
+    CGFloat right = W - pad;
+    if (battItem && battItem != bar) {
+        CGRect f = battItem.frame;
+        if (f.size.width > 0 && f.size.width < W * 0.6) {
+            f.origin.x = right - f.size.width;
+            f.origin.y = midY - f.size.height / 2.0;
+            battItem.frame = f;
+            right = f.origin.x - gap;
+        }
+    }
+    if (pctLabel && !battItem) {
+        UIView *item = IOS27ItemViewFor(pctLabel, bar);
+        CGRect f = item.frame;
+        f.origin.x = right - f.size.width;
+        f.origin.y = midY - f.size.height / 2.0;
+        item.frame = f;
+        right = f.origin.x - gap;
+    }
+
+    NSMutableArray<UIView *> *rightItems = [NSMutableArray array];
+    if (wifiItem && wifiItem != bar && wifiItem != battItem) [rightItems addObject:wifiItem];
+    if (sigItem && sigItem != bar && sigItem != battItem && sigItem != wifiItem) [rightItems addObject:sigItem];
+
+    for (UIView *item in rightItems) {
+        CGRect f = item.frame;
+        if (f.size.width <= 0 || f.size.width > W * 0.6) continue;
+        f.origin.x = right - f.size.width;
+        f.origin.y = midY - f.size.height / 2.0;
+        item.frame = f;
+        right = f.origin.x - gap;
+    }
+
+    // ---------- 线性图标 ----------
+    if (cfg.lineIcons) {
+        if (sigItem)  IOS27SwapIcon(sigItem, @"cellularbars", isLandscape ? 11.0 : 12.0);
+        if (wifiItem) IOS27SwapIcon(wifiItem, @"wifi", isLandscape ? 11.0 : 12.0);
+    }
+}
+
+#pragma mark - 找状态栏容器
+
+static BOOL IOS27IsStatusBarRoot(UIView *v, UIWindow *win)
+{
+    if (!v || v == win) return NO;
+    NSString *cls = NSStringFromClass(v.class);
+    if (!cls) return NO;
+    if ([cls containsString:@"ItemView"]) return NO;
+    if ([cls containsString:@"Controller"]) return NO;
+    if ([cls containsString:@"StatusBar"] == NO) return NO;
+
+    CGRect f = [v convertRect:v.bounds toView:win];
+    if (f.size.width < win.bounds.size.width * 0.7) return NO;
+    if (f.size.height < 8 || f.size.height > 80) return NO;
+    if (f.origin.y > 80) return NO;
+    return YES;
+}
+
+static void IOS27ApplyToStatusBars(void)
+{
+    IOS27Config cfg = IOS27ReadConfig();
+    if (!cfg.enabled) return;
+
+    UIApplication *app = [UIApplication sharedApplication];
+    if (!app) return;
+
+    NSMutableArray<UIWindow *> *wins = [NSMutableArray array];
+    if (app.windows) [wins addObjectsFromArray:app.windows];
+    for (UIScene *scene in app.connectedScenes) {
+        if (![scene isKindOfClass:[UIWindowScene class]]) continue;
+        UIWindowScene *ws = (UIWindowScene *)scene;
+        for (UIWindow *w in ws.windows) {
+            if (![wins containsObject:w]) [wins addObject:w];
+        }
+    }
+
+    for (UIWindow *win in wins) {
+        NSMutableArray<UIView *> *all = [NSMutableArray array];
+        IOS27Collect(win, all, 0);
+        for (UIView *v in all) {
+            if (IOS27IsStatusBarRoot(v, win)) {
+                IOS27Relayout(v, cfg);
+                break;
+            }
+        }
     }
 }
 
@@ -187,56 +368,20 @@ static void IOS27Apply(UIView *bar)
 {
     IOS27Config cfg = IOS27ReadConfig();
     if (!cfg.enabled || !bar) return;
-    IOS27Walk(bar, cfg, 0);
+    IOS27Relayout(bar, cfg);
 }
 
-#pragma mark - Hook
+#pragma mark - Hook（只 hook 确定存在的类，其余交给定时器）
 
-// iOS 13+ 现代状态栏：UIStatusBar_Modern 里包着 STUIStatusBar
 %hook UIStatusBar_Modern
-
-- (void)layoutSubviews
-{
-    %orig;
-    IOS27Apply(self);
-}
-
-- (void)didMoveToWindow
-{
-    %orig;
-    IOS27Apply(self);
-}
-
-// 深浅色切换时重建图标（tag 复位后才能重新着色）
-- (void)traitCollectionDidChange:(UITraitCollection *)previousTraitCollection
+- (void)layoutSubviews { %orig; IOS27Apply(self); }
+- (void)didMoveToWindow { %orig; IOS27Apply(self); }
+- (void)traitCollectionDidChange:(UITraitCollection *)prev
 {
     %orig;
     IOS27ResetIconTags(self);
     IOS27Apply(self);
 }
-
-%end
-
-// 真正的内部实现类，覆盖 UIStatusBar_Modern 被子类化或复用的场景
-%hook STUIStatusBar
-
-- (void)layoutSubviews
-{
-    %orig;
-    IOS27Apply(self);
-}
-
-%end
-
-// 老式状态栏兜底（分屏/某些系统界面会回退到它）
-%hook UIStatusBar
-
-- (void)layoutSubviews
-{
-    %orig;
-    IOS27Apply(self);
-}
-
 %end
 
 #pragma mark - 初始化
@@ -244,9 +389,17 @@ static void IOS27Apply(UIView *bar)
 %ctor
 {
     @autoreleasepool {
-        // 先读一次，确保首帧就是对的（避免桌面启动时闪一下旧样式）
         IOS27Config cfg = IOS27ReadConfig();
-        NSLog(@"[IOS27StatusBar] loaded, enabled=%d hideCarrier=%d lineIcons=%d",
-              cfg.enabled, cfg.hideCarrier, cfg.lineIcons);
+        NSLog(@"[IOS27StatusBar] v1.0.2 loaded enabled=%d hideCarrier=%d lineIcons=%d scale=%.2f",
+              cfg.enabled, cfg.hideCarrier, cfg.lineIcons, cfg.timeScale);
+
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.8 * NSEC_PER_SEC)),
+                       dispatch_get_main_queue(), ^{
+            if (![UIApplication sharedApplication]) return;
+            NSTimer *timer = [NSTimer timerWithTimeInterval:0.5 repeats:YES block:^(NSTimer *t) {
+                IOS27ApplyToStatusBars();
+            }];
+            [[NSRunLoop mainRunLoop] addTimer:timer forMode:NSRunLoopCommonModes];
+        });
     }
 }
