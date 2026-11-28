@@ -44,11 +44,28 @@ jobs:
 
       - name: Show deb info
         run: |
-          DEB=$(ls packages/*.deb | head -1)
+          set -euo pipefail
+          DEB=$(ls "$PWD"/packages/*.deb | head -1)
           echo "== $DEB"
-          "$THEOS/bin/dpkg-deb" -I "$DEB"
-          echo "== payload"
-          "$THEOS/bin/dpkg-deb" -c "$DEB" | head -30
+          ls -lh "$DEB"
+          echo "== ar members"
+          ar t "$DEB"
+          WORK=$(mktemp -d)
+          cd "$WORK"
+          ar x "$DEB"
+          echo "== control"
+          case control.tar.* in
+            control.tar.gz)  tar -xzf control.tar.gz ./control 2>/dev/null || tar -xzf control.tar.gz control ;;
+            control.tar.xz)  tar -xJf control.tar.xz ./control 2>/dev/null || tar -xJf control.tar.xz control ;;
+            control.tar)     tar -xf control.tar ./control 2>/dev/null || tar -xf control.tar control ;;
+          esac
+          cat control || true
+          echo "== payload (前 40 条)"
+          case data.tar.* in
+            data.tar.gz) tar -tzf data.tar.gz | head -40 ;;
+            data.tar.xz) tar -tJf data.tar.xz | head -40 ;;
+            data.tar)    tar -tf data.tar | head -40 ;;
+          esac
 
       - uses: actions/upload-artifact@v4
         with:
