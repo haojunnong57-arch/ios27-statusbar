@@ -31,7 +31,7 @@ IOS27StatusBarPrefs_FILES = RootListController.m
 IOS27StatusBarPrefs_INSTALL_PATH = /Library/PreferenceBundles
 IOS27StatusBarPrefs_CFLAGS = -fobjc-arc -Wall
 IOS27StatusBarPrefs_FRAMEWORKS = UIKit Foundation
-IOS27StatusBarPrefs_PRIVATE_FRAMEWORKS = Preferences
+IOS27StatusBarPrefs_LDFLAGS = -undefined dynamic_lookup
 IOS27StatusBarPrefs_RESOURCE_DIRS = Resources
 
 include $(THEOS_MAKE_PATH)/bundle.mk
