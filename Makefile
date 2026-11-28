@@ -13,6 +13,9 @@ export ARCHS = arm64e arm64
 # 若你本机确实装了 iPhoneOS16.0.sdk，可改回 iphone:clang:16.0:16.0
 export TARGET = iphone:clang:latest:16.0
 
+# --- deb 数据段压缩：lzma 在 iOS 上是远古格式，改用 gzip 保证 Sileo/dpkg 100% 可解 ---
+export THEOS_PLATFORM_DEB_COMPRESSION_TYPE = gzip
+
 export DEBUG = 0
 
 include $(THEOS)/makefiles/common.mk
