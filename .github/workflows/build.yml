@@ -9,6 +9,11 @@ on:
 permissions:
   contents: write
 
+# 同一分支只保留最新一次发布，避免旧构建的索引覆盖新版本
+concurrency:
+  group: ios27-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 env:
   THEOS: ${{ github.workspace }}/theos
 
