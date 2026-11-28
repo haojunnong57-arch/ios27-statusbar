@@ -351,6 +351,108 @@ static void IOS27Apply(UIView *bar)
     IOS27Relayout(bar, cfg);
 }
 
+
+#pragma mark - 调试诊断（1.0.9 临时版）
+
+static void IOS27AppendDump(UIView *v, NSMutableString *out, NSUInteger depth, NSUInteger *count)
+{
+    if (!v || depth > 4 || *count > 90) return;
+    *count += 1;
+
+    NSString *cls = NSStringFromClass(v.class);
+    if (!cls) cls = @"?";
+    if (cls.length > 34) cls = [cls substringToIndex:34];
+
+    NSMutableString *indent = [NSMutableString string];
+    for (NSUInteger i = 0; i < depth; i++) [indent appendString:@"  "];
+
+    CGRect f = v.frame;
+    [out appendFormat:@"%@%@ (%.0f,%.0f %.0fx%.0f)%@", indent, cls,
+        f.origin.x, f.origin.y, f.size.width, f.size.height,
+        v.hidden ? @" HIDDEN" : @""];
+
+    if ([v isKindOfClass:[UILabel class]]) {
+        NSString *t = IOS27TextOfLabel((UILabel *)v);
+        if (t.length) {
+            if (t.length > 16) t = [t substringToIndex:16];
+            [out appendFormat:@" \"%@\"", t];
+        }
+    }
+    [out appendString:@"\n"];
+
+    for (UIView *sub in v.subviews) {
+        IOS27AppendDump(sub, out, depth + 1, count);
+    }
+}
+
+static void IOS27DebugDump(void)
+{
+    NSMutableString *out = [NSMutableString string];
+
+    UIApplication *app = [UIApplication sharedApplication];
+    if (!app) return;
+
+    NSMutableArray<UIWindow *> *wins = [NSMutableArray array];
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+    if (app.windows) [wins addObjectsFromArray:app.windows];
+#pragma clang diagnostic pop
+
+    [out appendFormat:@"IOS27 v1.0.9 DEBUG  windows=%lu\n", (unsigned long)wins.count];
+
+    UIView *barRoot = nil;
+    UIWindow *barWin = nil;
+    for (UIWindow *win in wins) {
+        NSMutableArray<UIView *> *all = [NSMutableArray array];
+        IOS27Collect(win, all, 0);
+        for (UIView *v in all) {
+            if (IOS27IsStatusBarRoot(v, win)) { barRoot = v; barWin = win; break; }
+        }
+        if (barRoot) break;
+    }
+
+    if (!barRoot) {
+        [out appendString:@"没有找到状态栏容器！\n列出所有窗口：\n"];
+        NSUInteger c = 0;
+        for (UIWindow *w in wins) {
+            [out appendFormat:@"- %@ f=%@\n", NSStringFromClass(w.class), NSStringFromCGRect(w.frame)];
+            if (++c > 6) break;
+        }
+    } else {
+        [out appendFormat:@"容器: %@ frame=%@\n", NSStringFromClass(barRoot.class),
+            NSStringFromCGRect([barRoot convertRect:barRoot.bounds toView:barWin])];
+        NSUInteger c = 0;
+        IOS27AppendDump(barRoot, out, 0, &c);
+    }
+
+    NSString *text = out;
+    [text writeToFile:@"/var/mobile/Library/Preferences/ios27statusbar.log"
+           atomically:YES encoding:NSUTF8StringEncoding error:nil];
+
+    UIWindow *host = barWin;
+    if (!host) {
+        for (UIWindow *w in wins) {
+            if (w.isKeyWindow) { host = w; break; }
+        }
+    }
+    if (!host) host = wins.firstObject;
+    if (!host) return;
+
+    UITextView *tv = [[UITextView alloc] initWithFrame:CGRectMake(6, 40, host.bounds.size.width - 12,
+                                                                 host.bounds.size.height - 200)];
+    tv.backgroundColor = [[UIColor blackColor] colorWithAlphaComponent:0.88];
+    tv.textColor = [UIColor colorWithRed:0.4 green:1.0 blue:0.4 alpha:1.0];
+    tv.font = [UIFont monospacedSystemFontOfSize:8.5 weight:UIFontWeightRegular];
+    tv.editable = NO;
+    tv.selectable = NO;
+    tv.text = text;
+    tv.layer.cornerRadius = 8;
+    tv.clipsToBounds = YES;
+    tv.tag = 0x2728;
+    [[host viewWithTag:0x2728] removeFromSuperview];
+    [host addSubview:tv];
+}
+
 #pragma mark - Hook
 
 %hook UIStatusBar_Modern
@@ -373,7 +475,7 @@ static void IOS27Apply(UIView *bar)
 {
     @autoreleasepool {
         IOS27Config cfg = IOS27ReadConfig();
-        NSLog(@"[IOS27StatusBar] v1.0.3 loaded enabled=%d hideCarrier=%d scale=%.2f",
+        NSLog(@"[IOS27StatusBar] v1.0.9-debug loaded enabled=%d hideCarrier=%d scale=%.2f",
               cfg.enabled, cfg.hideCarrier, cfg.timeScale);
 
         // Logos 要求先初始化未分组 hook 组，再初始化自定义组
@@ -391,6 +493,12 @@ static void IOS27Apply(UIView *bar)
                 IOS27ApplyToStatusBars();
             }];
             [[NSRunLoop mainRunLoop] addTimer:timer forMode:NSRunLoopCommonModes];
+        });
+
+        // 4 秒后打印一次诊断浮层（调试用）
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(4.0 * NSEC_PER_SEC)),
+                       dispatch_get_main_queue(), ^{
+            IOS27DebugDump();
         });
     }
 }
