@@ -48,7 +48,7 @@
 			<key>key</key>
 			<string>lineIcons</string>
 			<key>default</key>
-			<false/>
+			<true/>
 			<key>defaults</key>
 			<string>com.yourname.ios27statusbar</string>
 			<key>footerText</key>
