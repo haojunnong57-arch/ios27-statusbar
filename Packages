@@ -11,7 +11,7 @@ Homepage: https://github.com/yourname/ios27-statusbar
 Icon: https://yourname.github.io/repo/icon.png
 Tag: purpose::extension
 Filename: debs/com.yourname.ios27statusbar_1.0.0_iphoneos-arm64.deb
-Size: 11576
-MD5sum: 4d0b315987f30ff673c14ec9ea978f19
-SHA1: 3443d0be476dbaec6488aafb2e905e86ea3618d6
-SHA256: 0aa26dc15dd6edb1c1fd9753ee3a69b9f0944a09df95cd21639629926fdb9f4b
+Size: 11586
+MD5sum: 5b32bc336d2b496969db078c8b42beef
+SHA1: 3c542a140792717dcd04e7ceff2cc1bc4f6631ca
+SHA256: 084e2b3f1fd9d22233f020150d0c4ff1f6854cd903ea22d355d91f2482b2cde3
