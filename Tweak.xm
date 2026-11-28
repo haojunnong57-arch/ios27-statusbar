@@ -343,7 +343,10 @@ static void IOS27ApplyToStatusBars(void)
     if (!app) return;
 
     NSMutableArray<UIWindow *> *wins = [NSMutableArray array];
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
     if (app.windows) [wins addObjectsFromArray:app.windows];
+#pragma clang diagnostic pop
     for (UIScene *scene in app.connectedScenes) {
         if (![scene isKindOfClass:[UIWindowScene class]]) continue;
         UIWindowScene *ws = (UIWindowScene *)scene;
