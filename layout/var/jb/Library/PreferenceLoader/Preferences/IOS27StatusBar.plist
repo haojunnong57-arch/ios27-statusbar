@@ -1,9 +1,0 @@
-{
-    entry = {
-        bundle = IOS27StatusBarPrefs;
-        cell = PSLinkCell;
-        detail = RootListController;
-        isController = 1;
-        label = "IOS27 状态栏";
-    };
-}
