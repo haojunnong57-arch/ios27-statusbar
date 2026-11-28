@@ -6,7 +6,6 @@
 //
 
 #import "RootListController.h"
-#import <Preferences/PSSpecifier.h>
 #import <spawn.h>
 #import <unistd.h>
 #import <signal.h>
@@ -15,10 +14,10 @@
 
 - (NSArray *)specifiers
 {
-    if (!_specifiers) {
-        _specifiers = [self loadSpecifiersFromPlistName:@"Root" target:self];
+    if (!self.cachedSpecifiers) {
+        self.cachedSpecifiers = [self loadSpecifiersFromPlistName:@"Root" target:self];
     }
-    return _specifiers;
+    return self.cachedSpecifiers;
 }
 
 #pragma mark - 注销
