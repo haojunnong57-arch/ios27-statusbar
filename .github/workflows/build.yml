@@ -30,6 +30,12 @@ jobs:
           ls "$THEOS/sdks" | head
           echo "$THEOS/bin" >> $GITHUB_PATH
 
+      - name: Install ldid
+        run: |
+          set -euo pipefail
+          brew install ldid || brew install ProcursusTeam/ldid/ldid || true
+          command -v ldid && ldid -v || echo "ldid 未就绪"
+
       - name: Compile .deb
         run: |
           set -euo pipefail
