@@ -10,7 +10,7 @@ Description: 仿 iOS 27 扁平线性状态栏：左侧时间加粗放大、右�
 Homepage: https://github.com/haojunnong57-arch/ios27-statusbar
 Tag: purpose::extension
 Filename: debs/com.yourname.ios27statusbar_1.0.0_iphoneos-arm64.deb
-Size: 20788
-MD5sum: 2fd9be617f2b6b03ca4167c15215f3f4
-SHA1: 37da36154f81dde4b6fb59e8de7f0a9c29dc84b4
-SHA256: 89eaee21300abb74bf88d051637313005e8530f22f692856d6b0c2d6e7632796
+Size: 20850
+MD5sum: 73d0de954de1c21b32e26cacd60432c9
+SHA1: 5beb44e24cf16223957f8ad6552fde9091c95821
+SHA256: 0845abd2ed9060a8ccc1da208eb464b603eeceafa1ea66e3ebe8014ca1f5cbee
