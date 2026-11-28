@@ -214,17 +214,14 @@ static void IOS27StyleTime(UIView *host, IOS27Config cfg)
     for (UIView *sub in host.subviews) {
         if ([sub isKindOfClass:[UILabel class]]) {
             UILabel *label = (UILabel *)sub;
+            // 只处理纯文本；attributedText 一旦重写属性，时钟会被渲染成空白
+            if (label.attributedText.length) continue;
+            if (label.text.length == 0) continue;
+
             CGFloat base = label.font.pointSize > 0 ? label.font.pointSize : 12.0f;
-            UIFont *f = [UIFont systemFontOfSize:base * cfg.timeScale
-                                          weight:IOS27Weight(cfg.timeWeight)];
-            label.font = f;
+            label.font = [UIFont systemFontOfSize:base * cfg.timeScale
+                                           weight:IOS27Weight(cfg.timeWeight)];
             label.textColor = [UIColor labelColor];
-            if (label.attributedText.length) {
-                label.attributedText = [[NSAttributedString alloc]
-                    initWithString:label.attributedText.string
-                        attributes:@{ NSFontAttributeName: f,
-                                      NSForegroundColorAttributeName: [UIColor labelColor] }];
-            }
         } else if (sub.subviews.count) {
             IOS27StyleTime(sub, cfg);
         }
@@ -253,6 +250,10 @@ static void IOS27SwapIcons(UIView *item, NSString *cls)
 }
 
 // 核心：找到时钟 → 推回状态栏那一行 → 时间贴左、其余项整体靠右
+// 安全原则：
+//   · 只隐藏「运营商文字那个 label」，绝不隐藏它所在的容器
+//   · 只平移尺寸像单个图标的视图，整块容器不动
+//   · attributedText 的时钟不碰，避免渲染成空白
 static BOOL IOS27ApplyOnce(IOS27Config cfg)
 {
     UILabel *timeLabel = nil;
@@ -264,7 +265,6 @@ static BOOL IOS27ApplyOnce(IOS27Config cfg)
 
     CGFloat screenW = timeLabel.window ? timeLabel.window.bounds.size.width : 375.0f;
 
-    // 从时钟往上，找到高度像状态栏、宽度接近屏宽的那一层
     UIView *row = nil;
     UIView *cur = timeLabel;
     for (int i = 0; i < 10 && cur; i++) {
@@ -277,7 +277,6 @@ static BOOL IOS27ApplyOnce(IOS27Config cfg)
     }
     if (!row) return NO;
 
-    // 若这一层只有一个子容器包着所有项，往里钻一层
     UIView *host = row;
     for (int i = 0; i < 4; i++) {
         NSArray<UIView *> *kids = IOS27VisibleChildren(host);
@@ -291,44 +290,55 @@ static BOOL IOS27ApplyOnce(IOS27Config cfg)
     NSArray<UIView *> *kids = IOS27VisibleChildren(host);
     if (kids.count < 2) return NO;
 
-    UIView *timeItem = nil;
-    for (UIView *k in kids) {
-        if (IOS27ContainsView(k, timeLabel)) { timeItem = k; break; }
-        if (k == timeLabel) { timeItem = k; break; }
-    }
-    if (!timeItem) timeItem = timeLabel;
-
     CGFloat W = host.bounds.size.width;
     if (W <= 0) W = screenW;
 
-    // 1) 时间贴左 + 字号/字重
+    // 1) 隐藏运营商文字：只动 label 自己
+    if (cfg.hideCarrier) {
+        for (UIView *k in kids) {
+            if (![k isKindOfClass:[UILabel class]]) continue;
+            UILabel *l = (UILabel *)k;
+            if (l == timeLabel) continue;
+            if (IOS27IsCarrierText(IOS27TextOfLabel(l))) {
+                l.hidden = YES;
+            }
+        }
+        // 运营商文字可能裹在一层壳里，那层壳里只允许有一个 label，才隐藏那个 label
+        for (UIView *k in kids) {
+            if ([k isKindOfClass:[UILabel class]]) continue;
+            if (IOS27ContainsView(k, timeLabel)) continue;
+            if (k.subviews.count != 1) continue;
+            UIView *only = k.subviews.firstObject;
+            if (![only isKindOfClass:[UILabel class]]) continue;
+            UILabel *l = (UILabel *)only;
+            if (IOS27IsCarrierText(IOS27TextOfLabel(l))) l.hidden = YES;
+        }
+    }
+
+    // 2) 时间贴左：优先移动「只裹着时钟」的小视图，容器太大就动 label 本身
+    UIView *timeItem = nil;
+    for (UIView *k in kids) {
+        if (k == timeLabel) { timeItem = timeLabel; break; }
+        if (IOS27ContainsView(k, timeLabel) && k.frame.size.width <= 120.0f) {
+            timeItem = k;
+            break;
+        }
+    }
+    if (!timeItem) timeItem = timeLabel;
+
     IOS27StyleTime(timeItem, cfg);
     IOS27MoveToX(timeItem, 6.0);
 
-    // 2) 运营商名（非时间、非网络制式的文字）隐藏
+    // 3) 其余图标项：只搬尺寸合理的（4 ~ 35% 屏宽），整块容器不动
     NSMutableArray<UIView *> *iconItems = [NSMutableArray array];
     for (UIView *k in kids) {
-        if (k == timeItem) continue;
-
-        BOOL carrier = NO;
-        if ([k isKindOfClass:[UILabel class]]) {
-            carrier = IOS27IsCarrierText(IOS27TextOfLabel((UILabel *)k));
-        } else {
-            for (UIView *sub in k.subviews) {
-                if ([sub isKindOfClass:[UILabel class]]) {
-                    NSString *t = IOS27TextOfLabel((UILabel *)sub);
-                    if (t.length && IOS27IsCarrierText(t)) { carrier = YES; break; }
-                }
-            }
-        }
-        if (carrier && cfg.hideCarrier) {
-            k.hidden = YES;
-            continue;
-        }
+        if (k == timeItem || k.hidden) continue;
+        if (IOS27ContainsView(k, timeLabel)) continue;
+        CGFloat w = k.frame.size.width;
+        if (w < 4.0f || w > W * 0.35f) continue;
         [iconItems addObject:k];
     }
 
-    // 3) 其余项按原来的左右顺序整体搬到右侧：最右的是电池
     [iconItems sortUsingComparator:^NSComparisonResult(UIView *a, UIView *b) {
         CGFloat ax = a.frame.origin.x, bx = b.frame.origin.x;
         if (ax < bx) return NSOrderedAscending;
@@ -340,7 +350,6 @@ static BOOL IOS27ApplyOnce(IOS27Config cfg)
     CGFloat gap = 3.0;
     for (UIView *item in [iconItems reverseObjectEnumerator]) {
         CGFloat w = item.frame.size.width;
-        if (w < 2.0f || w > W * 0.6f) continue;
         right -= w;
         IOS27MoveToX(item, right);
         right -= gap;
