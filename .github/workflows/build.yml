@@ -1,0 +1,86 @@
+name: Build Tweak
+
+on:
+  push:
+    branches: [ main ]
+    tags: [ 'v*' ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  THEOS: ${{ github.workspace }}/theos
+
+jobs:
+  build:
+    runs-on: macos-14
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Theos + SDKs
+        run: |
+          set -euo pipefail
+          git clone --recursive --depth 1 https://github.com/theos/theos.git "$THEOS"
+          curl -sL https://github.com/theos/sdks/archive/master.zip -o /tmp/sdks.zip
+          unzip -q /tmp/sdks.zip -d /tmp
+          mkdir -p "$THEOS/sdks"
+          cp -R /tmp/sdks-master/iPhoneOS*.sdk "$THEOS/sdks/" 2>/dev/null || true
+          ls "$THEOS/sdks" | head
+          echo "$THEOS/bin" >> $GITHUB_PATH
+
+      - name: Compile .deb
+        run: |
+          set -euo pipefail
+          make package FINALPACKAGE=1 2>&1 | tee build.log
+          ls -lh packages/
+
+      - name: Show deb info
+        run: |
+          DEB=$(ls packages/*.deb | head -1)
+          echo "== $DEB"
+          "$THEOS/bin/dpkg-deb" -I "$DEB"
+          echo "== payload"
+          "$THEOS/bin/dpkg-deb" -c "$DEB" | head -30
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: deb
+          path: packages/*.deb
+          retention-days: 30
+
+      - name: Publish release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: packages/*.deb
+
+  # 只有打 tag 时才更新 Sileo 软件源（gh-pages 分支）
+  repo:
+    needs: build
+    if: always() && needs.build.result == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: deb
+          path: debs
+
+      - name: Install dpkg tools
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq dpkg-dev
+
+      - name: Build Packages index
+        run: |
+          set -euo pipefail
+          python3 ci/make_repo.py debs \
+            --origin "https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}" \
+            --out public
+
+      - name: Publish to gh-pages
+        uses: peaceiris/actions-gh-pages@v4
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          publish_dir: ./public
+          publish_branch: gh-pages
