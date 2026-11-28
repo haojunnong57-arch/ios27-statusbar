@@ -1,0 +1,127 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>items</key>
+	<array>
+
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>label</key>
+			<string>状态栏样式</string>
+			<key>footerText</key>
+			<string>左侧时间加粗放大，隐藏运营商名；深浅色自动跟随系统。</string>
+		</dict>
+
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>label</key>
+			<string>启用 IOS27 状态栏</string>
+			<key>key</key>
+			<string>enabled</string>
+			<key>default</key>
+			<true/>
+			<key>defaults</key>
+			<string>com.yourname.ios27statusbar</string>
+		</dict>
+
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>label</key>
+			<string>隐藏运营商名称</string>
+			<key>key</key>
+			<string>hideCarrier</string>
+			<key>default</key>
+			<true/>
+			<key>defaults</key>
+			<string>com.yourname.ios27statusbar</string>
+		</dict>
+
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>label</key>
+			<string>线性图标（SF Symbols）</string>
+			<key>key</key>
+			<string>lineIcons</string>
+			<key>default</key>
+			<false/>
+			<key>defaults</key>
+			<string>com.yourname.ios27statusbar</string>
+			<key>footerText</key>
+			<string>把蜂窝信号与 WiFi 换成中等字重的线性图标，观感与扁平系统一致。</string>
+		</dict>
+
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>label</key>
+			<string>时间字号与字重</string>
+		</dict>
+
+		<dict>
+			<key>cell</key>
+			<string>PSSliderCell</string>
+			<key>label</key>
+			<string>缩放比例</string>
+			<key>key</key>
+			<string>timeScale</string>
+			<key>default</key>
+			<real>1.12</real>
+			<key>min</key>
+			<real>0.90</real>
+			<key>max</key>
+			<real>1.60</real>
+			<key>defaults</key>
+			<string>com.yourname.ios27statusbar</string>
+			<key>showValue</key>
+			<true/>
+		</dict>
+
+		<dict>
+			<key>cell</key>
+			<string>PSSliderCell</string>
+			<key>label</key>
+			<string>字重（1–9）</string>
+			<key>key</key>
+			<string>timeWeight</string>
+			<key>default</key>
+			<integer>6</integer>
+			<key>min</key>
+			<integer>1</integer>
+			<key>max</key>
+			<integer>9</integer>
+			<key>defaults</key>
+			<string>com.yourname.ios27statusbar</string>
+			<key>showValue</key>
+			<true/>
+		</dict>
+
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>label</key>
+			<string>应用</string>
+			<key>footerText</key>
+			<string>修改后点下面按钮注销生效。</string>
+		</dict>
+
+		<dict>
+			<key>cell</key>
+			<string>PSButtonCell</string>
+			<key>label</key>
+			<string>注销 SpringBoard</string>
+			<key>action</key>
+			<string>respring:</string>
+			<key>icon</key>
+			<string>power</string>
+		</dict>
+
+	</array>
+	<key>title</key>
+	<string>IOS27 状态栏</string>
+</dict>
+</plist>
