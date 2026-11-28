@@ -370,6 +370,9 @@ static void IOS27Apply(UIView *bar)
         NSLog(@"[IOS27StatusBar] v1.0.3 loaded enabled=%d hideCarrier=%d scale=%.2f",
               cfg.enabled, cfg.hideCarrier, cfg.timeScale);
 
+        // Logos 要求先初始化未分组 hook 组，再初始化自定义组
+        %init;
+
         // 旧式状态栏存在才 hook，避免 hook 到不存在的类
         if (objc_getClass("UIStatusBarForegroundView") || objc_getClass("UIStatusBar")) {
             %init(IOS27LegacyHooks);
