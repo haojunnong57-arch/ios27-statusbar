@@ -16,6 +16,19 @@
 #import <objc/runtime.h>
 #import <unistd.h>
 
+
+#pragma mark - 私有类声明（只声明要用到的，避免引入私有头）
+
+// ObjC++ 下 %hook 里的 self 需要确定类型，否则 id → UIView* 无法隐式转换
+@interface UIStatusBar_Modern : UIView
+@end
+
+@interface STUIStatusBar : UIView
+@end
+
+@interface UIStatusBar : UIView
+@end
+
 #pragma mark - 偏好读取
 
 static NSString *const kPrefsDomain = @"com.yourname.ios27statusbar";
