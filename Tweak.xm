@@ -354,34 +354,38 @@ static void IOS27Apply(UIView *bar)
 
 #pragma mark - 调试诊断（1.0.9 临时版）
 
-static void IOS27AppendDump(UIView *v, NSMutableString *out, NSUInteger depth, NSUInteger *count)
+static void IOS27TopDump(UIView *v, UIWindow *win, NSMutableString *out,
+                        NSUInteger depth, NSUInteger *count)
 {
-    if (!v || depth > 4 || *count > 90) return;
-    *count += 1;
+    if (!v || depth > 6 || *count > 60) return;
 
+    CGRect f = [v convertRect:v.bounds toView:win];
+    BOOL inTop = (f.origin.y < 60 && f.size.height > 0 && f.size.width > 20);
+    if (!inTop) return;
+
+    *count += 1;
     NSString *cls = NSStringFromClass(v.class);
     if (!cls) cls = @"?";
-    if (cls.length > 34) cls = [cls substringToIndex:34];
+    if (cls.length > 30) cls = [cls substringToIndex:30];
 
-    NSMutableString *indent = [NSMutableString string];
-    for (NSUInteger i = 0; i < depth; i++) [indent appendString:@"  "];
+    NSMutableString *pad = [NSMutableString string];
+    for (NSUInteger i = 0; i < depth; i++) [pad appendString:@"·"];
 
-    CGRect f = v.frame;
-    [out appendFormat:@"%@%@ (%.0f,%.0f %.0fx%.0f)%@", indent, cls,
+    [out appendFormat:@"%@%@ %.0f,%.0f %.0fx%.0f%@", pad, cls,
         f.origin.x, f.origin.y, f.size.width, f.size.height,
-        v.hidden ? @" HIDDEN" : @""];
+        v.hidden ? @" [H]" : @""];
 
     if ([v isKindOfClass:[UILabel class]]) {
         NSString *t = IOS27TextOfLabel((UILabel *)v);
         if (t.length) {
-            if (t.length > 16) t = [t substringToIndex:16];
-            [out appendFormat:@" \"%@\"", t];
+            if (t.length > 12) t = [t substringToIndex:12];
+            [out appendFormat:@" <%@>", t];
         }
     }
     [out appendString:@"\n"];
 
     for (UIView *sub in v.subviews) {
-        IOS27AppendDump(sub, out, depth + 1, count);
+        IOS27TopDump(sub, win, out, depth + 1, count);
     }
 }
 
@@ -397,57 +401,48 @@ static void IOS27DebugDump(void)
 #pragma clang diagnostic ignored "-Wdeprecated-declarations"
     if (app.windows) [wins addObjectsFromArray:app.windows];
 #pragma clang diagnostic pop
+    for (UIScene *scene in app.connectedScenes) {
+        if (![scene isKindOfClass:[UIWindowScene class]]) continue;
+        for (UIWindow *w in ((UIWindowScene *)scene).windows) {
+            if (![wins containsObject:w]) [wins addObject:w];
+        }
+    }
 
-    [out appendFormat:@"IOS27 v2.0.0 DEBUG  windows=%lu\n", (unsigned long)wins.count];
+    [out appendFormat:@"IOS27 2.1.0 DEBUG  windows=%lu\n", (unsigned long)wins.count];
 
-    UIView *barRoot = nil;
-    UIWindow *barWin = nil;
+    NSUInteger total = 0;
+    UIWindow *host = nil;
     for (UIWindow *win in wins) {
-        NSMutableArray<UIView *> *all = [NSMutableArray array];
-        IOS27Collect(win, all, 0);
-        for (UIView *v in all) {
-            if (IOS27IsStatusBarRoot(v, win)) { barRoot = v; barWin = win; break; }
-        }
-        if (barRoot) break;
-    }
-
-    if (!barRoot) {
-        [out appendString:@"没有找到状态栏容器！\n列出所有窗口：\n"];
+        if (!host) host = win;
+        if (total > 55) break;
+        [out appendFormat:@"[win] %@ L=%.0f %@\n", NSStringFromClass(win.class),
+            win.windowLevel, NSStringFromCGRect(win.bounds)];
         NSUInteger c = 0;
-        for (UIWindow *w in wins) {
-            [out appendFormat:@"- %@ f=%@\n", NSStringFromClass(w.class), NSStringFromCGRect(w.frame)];
-            if (++c > 6) break;
-        }
-    } else {
-        [out appendFormat:@"容器: %@ frame=%@\n", NSStringFromClass(barRoot.class),
-            NSStringFromCGRect([barRoot convertRect:barRoot.bounds toView:barWin])];
-        NSUInteger c = 0;
-        IOS27AppendDump(barRoot, out, 0, &c);
-    }
-
-    NSString *text = out;
-    [text writeToFile:@"/var/mobile/Library/Preferences/ios27statusbar.log"
-           atomically:YES encoding:NSUTF8StringEncoding error:nil];
-
-    UIWindow *host = barWin;
-    if (!host) {
-        for (UIWindow *w in wins) {
-            if (w.isKeyWindow) { host = w; break; }
+        for (UIView *sub in win.subviews) {
+            IOS27TopDump(sub, win, out, 1, &c);
+            total += c;
+            c = 0;
+            if (total > 55) break;
         }
     }
-    if (!host) host = wins.firstObject;
+
+    if (total == 0) {
+        [out appendString:@"顶部 60pt 内没有任何视图 —— 状态栏不属于本进程\n"];
+    }
+
+    [out writeToFile:@"/var/mobile/Library/Preferences/ios27statusbar.log"
+          atomically:YES encoding:NSUTF8StringEncoding error:nil];
+
     if (!host) return;
 
-    UITextView *tv = [[UITextView alloc] initWithFrame:CGRectMake(6, 40, host.bounds.size.width - 12,
-                                                                 host.bounds.size.height - 200)];
-    tv.backgroundColor = [[UIColor blackColor] colorWithAlphaComponent:0.88];
+    UITextView *tv = [[UITextView alloc] initWithFrame:CGRectMake(4, 30, host.bounds.size.width - 8,
+                                                                 host.bounds.size.height - 120)];
+    tv.backgroundColor = [[UIColor blackColor] colorWithAlphaComponent:0.9];
     tv.textColor = [UIColor colorWithRed:0.4 green:1.0 blue:0.4 alpha:1.0];
-    tv.font = [UIFont monospacedSystemFontOfSize:8.5 weight:UIFontWeightRegular];
+    tv.font = [UIFont monospacedSystemFontOfSize:8 weight:UIFontWeightRegular];
     tv.editable = NO;
     tv.selectable = NO;
-    tv.text = text;
-    tv.layer.cornerRadius = 8;
-    tv.clipsToBounds = YES;
+    tv.text = out;
     tv.tag = 0x2728;
     [[host viewWithTag:0x2728] removeFromSuperview];
     [host addSubview:tv];
@@ -475,7 +470,7 @@ static void IOS27DebugDump(void)
 {
     @autoreleasepool {
         IOS27Config cfg = IOS27ReadConfig();
-        NSLog(@"[IOS27StatusBar] v2.0.0 loaded enabled=%d hideCarrier=%d scale=%.2f",
+        NSLog(@"[IOS27StatusBar] v2.1.0 loaded enabled=%d hideCarrier=%d scale=%.2f",
               cfg.enabled, cfg.hideCarrier, cfg.timeScale);
 
         // Logos 要求先初始化未分组 hook 组，再初始化自定义组
