@@ -14,10 +14,10 @@
 
 - (NSArray *)specifiers
 {
-    if (!self.cachedSpecifiers) {
-        self.cachedSpecifiers = [self loadSpecifiersFromPlistName:@"Root" target:self];
+    if (!_specifiers) {
+        _specifiers = [self loadSpecifiersFromPlistName:@"Root" target:self];
     }
-    return self.cachedSpecifiers;
+    return _specifiers;
 }
 
 #pragma mark - 注销
