@@ -20,6 +20,12 @@
 @interface UIStatusBar_Modern : UIView
 @end
 
+@interface UIStatusBar : UIView
+@end
+
+@interface UIStatusBarForegroundView : UIView
+@end
+
 #pragma mark - 偏好
 
 static NSString *const kPrefsDomain = @"com.yourname.ios27statusbar";
