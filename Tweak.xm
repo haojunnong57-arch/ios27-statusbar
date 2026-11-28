@@ -354,71 +354,47 @@ static void IOS27Apply(UIView *bar)
 
 #pragma mark - 调试诊断（1.0.9 临时版）
 
-static BOOL IOS27Interesting(NSString *cls)
+static UIView *IOS27FindByToken(UIView *v, NSString *token, NSUInteger depth)
 {
-    static NSArray<NSString *> *tokens = nil;
-    static dispatch_once_t once;
-    dispatch_once(&once, ^{
-        tokens = @[ @"StatusBar", @"Legibility", @"Battery", @"Signal",
-                    @"Wifi", @"WiFi", @"Time", @"Operator", @"Service" ];
-    });
-    for (NSString *t in tokens) {
-        if ([cls containsString:t]) return YES;
+    if (!v || depth > 14) return nil;
+    NSString *cls = NSStringFromClass(v.class);
+    if (cls && [cls containsString:token]) return v;
+    for (UIView *sub in v.subviews) {
+        UIView *r = IOS27FindByToken(sub, token, depth + 1);
+        if (r) return r;
     }
-    return NO;
+    return nil;
 }
 
-static void IOS27ChainOf(UIView *v, UIWindow *win, NSMutableString *out)
+static void IOS27DumpTree(UIView *v, NSMutableString *out, NSUInteger depth,
+                          NSUInteger *lines, NSUInteger *indentPad)
 {
-    // 打印某个视图的祖先链（含自己），只看类名和 frame
-    NSMutableArray<NSString *> *parts = [NSMutableArray array];
-    UIView *cur = v;
-    for (int i = 0; i < 7 && cur; i++) {
-        if (cur == win) { [parts addObject:@"WIN"]; break; }
-        NSString *cls = NSStringFromClass(cur.class);
-        if (cls.length > 28) cls = [cls substringToIndex:28];
-        CGRect f = [cur convertRect:cur.bounds toView:win];
-        [parts addObject:[NSString stringWithFormat:@"%@(%.0f,%.0f %.0fx%.0f)",
-                          cls, f.origin.x, f.origin.y, f.size.width, f.size.height]];
-        cur = cur.superview;
-    }
-    [out appendFormat:@"  chain: %@\n", [parts componentsJoinedByString:@" < "]];
-}
-
-static void IOS27Scan(UIView *v, UIWindow *win, NSMutableString *out,
-                      NSUInteger depth, NSUInteger *lines, BOOL *foundBar)
-{
-    if (!v || depth > 12 || *lines > 34) return;
+    if (!v || depth > 9 || *lines > 44) return;
+    *lines += 1;
 
     NSString *cls = NSStringFromClass(v.class);
     if (!cls) cls = @"?";
+    if (cls.length > 32) cls = [cls substringToIndex:32];
 
-    if (IOS27Interesting(cls)) {
-        *foundBar = YES;
-        *lines += 1;
-        NSString *short_ = cls.length > 30 ? [cls substringToIndex:30] : cls;
-        CGRect f = [v convertRect:v.bounds toView:win];
-        [out appendFormat:@"%@%@ %.0f,%.0f %.0fx%.0f%@\n",
-            (*lines % 2) ? @"  " : @" ", short_,
-            f.origin.x, f.origin.y, f.size.width, f.size.height,
-            v.hidden ? @" [H]" : @""];
+    NSMutableString *pad = [NSMutableString string];
+    for (NSUInteger i = 0; i < depth - 1 && i < 8; i++) [pad appendString:@" "];
 
-        if ([v isKindOfClass:[UILabel class]]) {
-            NSString *t = IOS27TextOfLabel((UILabel *)v);
-            if (t.length) {
-                if (t.length > 10) t = [t substringToIndex:10];
-                [out appendFormat:@"    text=%@\n", t];
-            }
-            if (IOS27IsTimeText(IOS27TextOfLabel((UILabel *)v))) {
-                [out appendString:@"    ^^ 这是时钟\n"];
-                IOS27ChainOf(v, win, out);
-            }
+    CGRect f = v.frame;
+    [out appendFormat:@"%@%@ %.0f,%.0f %.0fx%.0f%@", pad, cls,
+        f.origin.x, f.origin.y, f.size.width, f.size.height, v.hidden ? @" [H]" : @""];
+
+    if ([v isKindOfClass:[UILabel class]]) {
+        NSString *t = IOS27TextOfLabel((UILabel *)v);
+        if (t.length) {
+            if (t.length > 12) t = [t substringToIndex:12];
+            [out appendFormat:@" \"%@\"", t];
         }
     }
+    [out appendString:@"\n"];
 
     for (UIView *sub in v.subviews) {
-        IOS27Scan(sub, win, out, depth + 1, lines, foundBar);
-        if (*lines > 34) return;
+        IOS27DumpTree(sub, out, depth + 1, lines, indentPad);
+        if (*lines > 44) return;
     }
 }
 
@@ -440,22 +416,21 @@ static void IOS27DebugDump(void)
         }
     }
 
-    [out appendFormat:@"IOS27 2.2.0  windows=%lu\n", (unsigned long)wins.count];
+    [out appendFormat:@"IOS27 2.3.0  windows=%lu\n", (unsigned long)wins.count];
 
-    NSUInteger lines = 0;
-    BOOL found = NO;
+    UIView *legibility = nil;
     for (UIWindow *win in wins) {
-        if (lines > 34) break;
-        [out appendFormat:@"[w] %@ L=%.0f sub=%lu\n", NSStringFromClass(win.class),
-            win.windowLevel, (unsigned long)win.subviews.count];
-        lines += 1;
-        for (UIView *sub in win.subviews) {
-            IOS27Scan(sub, win, out, 1, &lines, &found);
-            if (lines > 34) break;
-        }
+        legibility = IOS27FindByToken(win, @"StatusBarLegibility", 0);
+        if (legibility) break;
     }
 
-    if (!found) [out appendString:@"没有任何 StatusBar 相关视图\n"];
+    if (!legibility) {
+        [out appendString:@"没找到 StatusBarLegibility 容器\n"];
+    } else {
+        [out appendFormat:@"根: %@\n", NSStringFromClass(legibility.class)];
+        NSUInteger lines = 0, pad = 0;
+        IOS27DumpTree(legibility, out, 1, &lines, &pad);
+    }
 
     [out writeToFile:@"/var/mobile/Library/Preferences/ios27statusbar.log"
           atomically:YES encoding:NSUTF8StringEncoding error:nil];
@@ -468,7 +443,7 @@ static void IOS27DebugDump(void)
 
     UITextView *tv = [[UITextView alloc] initWithFrame:CGRectMake(4, 30, host.bounds.size.width - 8,
                                                                  host.bounds.size.height - 140)];
-    tv.backgroundColor = [[UIColor blackColor] colorWithAlphaComponent:0.9];
+    tv.backgroundColor = [[UIColor blackColor] colorWithAlphaComponent:0.92];
     tv.textColor = [UIColor colorWithRed:0.45 green:1.0 blue:0.45 alpha:1.0];
     tv.font = [UIFont monospacedSystemFontOfSize:8 weight:UIFontWeightRegular];
     tv.editable = NO;
@@ -501,7 +476,7 @@ static void IOS27DebugDump(void)
 {
     @autoreleasepool {
         IOS27Config cfg = IOS27ReadConfig();
-        NSLog(@"[IOS27StatusBar] v2.2.0 loaded enabled=%d hideCarrier=%d scale=%.2f",
+        NSLog(@"[IOS27StatusBar] v2.3.0 loaded enabled=%d hideCarrier=%d scale=%.2f",
               cfg.enabled, cfg.hideCarrier, cfg.timeScale);
 
         // Logos 要求先初始化未分组 hook 组，再初始化自定义组
