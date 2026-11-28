@@ -1,6 +1,6 @@
 Package: com.yourname.ios27statusbar
 Name: IOS27 StatusBar
-Version: 1.0.9
+Version: 2.0.0
 Architecture: iphoneos-arm64
 Depends: firmware (>= 15.0), com.ellekit.ellekit | ellekit
 Section: Tweaks
@@ -9,8 +9,8 @@ Author: haojunnong57-arch
 Description: 仿 iOS 27 扁平线性状态栏：左侧时间加粗放大、右侧信号/WiFi/电池统一线性图标、隐藏运营商名、跟随深浅色、带设置页开关。
 Homepage: https://github.com/haojunnong57-arch/ios27-statusbar
 Tag: purpose::extension
-Filename: debs/com.yourname.ios27statusbar_1.0.9_iphoneos-arm64.deb
-Size: 33414
-MD5sum: 08ebe66800de4c36125c0bd7deacf03d
-SHA1: 79acfa0b25d011c1879024ce39ee1b2e8d78c27b
-SHA256: c12b8538d0fb88ac2216c69a67cab2eb4261f93f25358a74a6a9e42a15c8e096
+Filename: debs/com.yourname.ios27statusbar_2.0.0_iphoneos-arm64.deb
+Size: 33388
+MD5sum: 939902c0693bd81c853e28585943d1a7
+SHA1: 95a11e42e00d70da7d11104dbb931ede2239cc81
+SHA256: 899ddc298c3a4a1137507d9b46c722f547736d70bc379ccbcf1d40d6c6ba7e48
